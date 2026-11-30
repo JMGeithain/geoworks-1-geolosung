@@ -174,7 +174,7 @@ if __name__ == '__main__':
     for c in '30.2.2027': key(ord(c))
     key(0x0d, 0xff); show('ungueltig 30.2.2027')
     key(0x1b, 0xff)
-    call(0x0c04); show('Hilfe-Menue')
+    call(0x0c03); show('Info-Menue')
     key(ord('x'));
     state['win'] = (0, 0, 299, 199)
     call(0x0049, cx=0x500); show('kleines Fenster 300x200')

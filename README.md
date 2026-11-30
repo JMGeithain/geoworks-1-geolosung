@@ -73,10 +73,10 @@ SDK=/pfad/zu/pcgeos-1-sdk-v2 ./build.sh     # -> out/GEOLOS.GEO
 | Datei | Inhalt |
 |---|---|
 | `app/geolos.nasm` | das Programm |
-| `app/help.inc` | Hilfeseite, aus GeoMaler übernommen |
 | `app/g1clip.inc` | Text in die Zwischenablage |
-| `tools/help_de.txt` | Hilfetext. Daraus erzeugt `tools/gen_help.py` die Datei `app/helptext.inc` |
-| `tools/postbuild.pl` | setzt Menüs „Datei“ und „Hilfe“ sowie das Symbol ein (wie beim PDF-Betrachter) |
+| `tools/help_de.txt` | Hilfetext (das Hilfefenster bricht selbst um) |
+| `tools/gen_helptext.py` | `tools/help_de.txt` → Text und Formatläufe des Hilfefensters (wie GeoZeit) |
+| `tools/postbuild.pl` | setzt Menüs „Datei“ und „Hilfe“, das Hilfefenster und das Symbol ein |
 | `icon/make_icon.py` | das Symbol: blaues Büchlein |
 
 ## Test ohne GeoWorks
@@ -108,6 +108,7 @@ Alles ist in GeoWorks getestet. Die wiederverwendbare Routine dazu ist
 - 1.1: weiße Schrift normal statt fett
 - 1.2: Kopieren in die Zwischenablage, Autostart
 - 1.3: Hilfe im Layout von GeoMaler
+- 1.4: echtes Hilfefenster von GeoWorks wie in GeoZeit (Textanzeige mit Bildlaufleiste, Seite hoch / Seite runter / Schließen)
 
 ## Lizenz
 
