@@ -1,6 +1,6 @@
 GEOLOSUNG - die Herrnhuter Losungen fuer GeoWorks 1 (Ensemble 1.2 / 1.28)
 =========================================================================
-Version 1.3 (Hilfe im Layout von GeoMaler)
+Version 1.4 (echtes Hilfefenster wie in GeoZeit)
 
 DATEIEN
   GEOLOS.GEO         das Programm (Name "GeoLosung", Symbol: blaues Buechlein)

@@ -35,7 +35,7 @@
 %define V_TYR     0xBA      ; today
 %define V_TMO     0xBC
 %define V_TDY     0xBE
-%define V_MODE    0xC0      ; 0 day, 1 date entry, 2 info, 3 help
+%define V_MODE    0xC0      ; 0 day, 1 date entry, 2 info
 %define V_SCR     0xC2      ; text scrolled up by n pixels
 %define V_STATE   0xC4      ; 0 record loaded, 1 no file for the year, 2 no record
 %define V_CONTH   0xC6      ; height of the text at the last paint
@@ -67,10 +67,6 @@
 %define V_TMP     0xFA
 %define V_TMP2    0xFC
 %define V_STYLE   0xFE      ; text style of the current font (0x20 bold)
-; help page (mode 3) reuses words of the date entry
-%define V_LTOP    V_ELEN    ; first shown help line
-%define V_NROW    V_TMP     ; help lines on the page
-%define V_NENT    V_TMP2    ; help lines in all
 
 ; ---- work block ----
 %define K_IDX     0         ; 12*31 dword file offsets of the records
@@ -85,11 +81,6 @@
 %define K_POX     8912      ; view origin at the last full paint
 %define K_POY     8914
 %define K_COPIED  8916      ; 1 = "kopiert" shown in the tool bar
-%define K_HBTN    8920      ; help page layout
-%define K_HBOT    8922
-%define K_HSBX    8924
-%define K_HT0     8926
-%define K_HT1     8928
 %define K_CLIP    8960      ; text for the clipboard
 %define CLIP_SZ   3200
 %define K_SIZE    (K_CLIP+CLIP_SZ)
@@ -128,7 +119,6 @@ G1_METHOD 0x00c3, mouse_select
 G1_METHOD 0x0c00, menu_today
 G1_METHOD 0x0c01, menu_date
 G1_METHOD 0x0c03, menu_info
-G1_METHOD 0x0c04, menu_help
 G1_METHOD 0x0c05, menu_copy
 
 ; ======================================================================
@@ -989,18 +979,6 @@ draw_msg:
 paint:
  cmp word [V_BSEG],0
  je .bar
- cmp word [V_MODE],3
- jne .blue
- mov al,7                         ; help: grey like a dialog
- call set_area
- xor ax,ax
- mov bx,BAR_H
- mov cx,[V_FW]
- mov dx,[V_FH]
- call fill
- call paint_help
- jmp .bar
-.blue:
  AREA_RGB C_BG
  xor ax,ax
  mov bx,BAR_H
@@ -1248,9 +1226,6 @@ s_eerr:  db 'Dieses Datum gibt es nicht. Bitte noch einmal eingeben.',0
 ; info (mode 2) / help (mode 3): size byte, colour byte, text, NUL ... 0
 paint_page:
  mov si,t_info
- cmp word [V_MODE],2
- je .go
- mov si,t_help
 .go:
  mov al,[cs:si]
  or al,al
@@ -1287,21 +1262,11 @@ paint_page:
 
 t_info:
  db 20,1,'GeoLosung',0
- db 12,2,'Version 1.3 f',0x9f,'r GeoWorks Ensemble 1.2',0
+ db 12,2,'Version 1.4 f',0x9f,'r GeoWorks Ensemble 1.2',0
  db 12,2,'Die Losungen der Herrnhuter Br',0x9f,'dergemeine: f',0x9f,'r jeden Tag ein Wort aus dem Alten Testament (Losung) und ein Wort aus dem Neuen Testament (Lehrtext).',0
  db 12,2,'Die Losungstexte: ',0xa9,' Evangelische Br',0x9f,'der-Unit',0x8a,'t ',0xd0,' Herrnhuter Br',0x9f,'dergemeine, www.losungen.de. Weitere Informationen dort.',0
  db 12,2,'Die Jahresdateien GLOSjjjj.DAT entstehen mit GeoLosung-Umwandeln aus den Losungsdateien von W32LOS.',0
  db 11,2,'Geschrieben mit dem pcgeos-1-sdk-v2 (NASM). Eine Taste oder ein Klick f',0x9f,'hrt zur',0x9f,'ck zur Losung.',0
- db 0
-t_help:
- db 20,1,'Hilfe zu GeoLosung',0
- db 12,2,'Zur',0x9f,'ck / Vor oder Pfeiltasten links und rechts: einen Tag zur',0x9f,'ck oder vor.',0
- db 12,2,'Heute, Taste Pos1 oder H: zum heutigen Tag.',0
- db 12,2,'Datum',0xc9,' oder Taste D: ein Datum eingeben, zum Beispiel 24.12.2027, und mit der Eingabetaste springen.',0
- db 12,2,'Kopieren oder Taste K: die Losung des Tages in die Zwischenablage kopieren, zum Einf',0x9f,'gen in GeoWrite oder den Notizblock.',0
- db 12,2,'Pfeiltasten hoch und runter, Bild auf und ab: den Text verschieben, wenn er nicht ganz in das Fenster passt.',0
- db 12,2,'Die Dateien GLOSjjjj.DAT geh',0x9a,'ren in den Ordner DOCUMENT\LOSUNGEN im GeoWorks-Verzeichnis.',0
- db 11,2,'Eine Taste oder ein Klick f',0x9f,'hrt zur',0x9f,'ck zur Losung.',0
  db 0
 
 ; ======================================================================
@@ -1469,14 +1434,9 @@ kbd_char:
  mov ax,[V_MODE]
  cmp ax,1
  je .entry
- cmp ax,3
- je .help
  cmp ax,2
  jb .day
  mov word [V_MODE],0              ; info: any key returns
- jmp .redraw
-.help:
- call help_key
  jmp .redraw
 .entry:
  call entry_key
@@ -1824,13 +1784,6 @@ mouse_select:
  je .done
  sub cx,[V_OX]                    ; document -> window coordinates
  sub dx,[V_OY]
- cmp word [V_MODE],3
- jne .noth
- cmp dx,BAR_H
- jl .notpage                      ; tool bar works in the help too
- call help_click
- jmp .done
-.noth:
  cmp word [V_MODE],2
  jb .notpage
  mov word [V_MODE],0              ; info: a click returns
@@ -1910,15 +1863,11 @@ menu_date:
  retf
 menu_info:
  mov ax,2
- jmp short show_page
-menu_help:
- mov ax,3
 show_page:
  cmp word [V_BSEG],0
  je .r
  mov [V_MODE],ax
  mov word [V_SCR],0
- mov word [V_LTOP],0
  call repaint
 .r:
  retf
@@ -2027,7 +1976,6 @@ clip_text:
  jmp .cp
 
 %include "g1clip.inc"
-%include "help.inc"
 
 ; ======================================================================
 ; strings
