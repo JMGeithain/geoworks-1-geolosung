@@ -96,7 +96,14 @@ def kernel(n, lib=False):
             setcf(True); w(UC_X86_REG_CX, len(chunk))
     elif n == 60:                                # FilePos BX, CX:DX
         files[bx][1] = (cx << 16) | dx
-    elif n in (73, 74, 76, 211, 212, 310, 316, 336, 346, 355, 446, 447, 489): pass
+    elif n == 150: w(UC_X86_REG_BX, 0x3333)        # GeodeGetResourceHandle
+    elif n == 169:                               # ObjMessage
+        log.append(('msg', hex(bx), hex(r(UC_X86_REG_SI)), hex(ax)))
+    elif n == 326:
+        log.append(('bitmap', ax, bx, hex(r(UC_X86_REG_SI))))
+    elif n == 489:                               # ObjCallSuperNoLock: ES:DI = class
+        assert r(UC_X86_REG_ES) == DG and r(UC_X86_REG_DI) == 0x40, ('super with ES', hex(r(UC_X86_REG_ES)))
+    elif n in (73, 74, 76, 211, 212, 310, 316, 336, 346, 355, 446, 447): pass
     elif n == 95:
         assert (ax >> 8) == 0x2a
         y, m, d = state['today']
@@ -174,8 +181,18 @@ if __name__ == '__main__':
     for c in '30.2.2027': key(ord(c))
     key(0x0d, 0xff); show('ungueltig 30.2.2027')
     key(0x1b, 0xff)
-    call(0x0c03); show('Info-Menue')
-    key(ord('x'));
+    call(0x0c03); show('Info-Menue -> Dialog oeffnen')
+    key(0x92, 0xff); show('Pfeil rechts bei offenem Info (nichts)')
+    state['win'] = (0, 0, 339, 305)
+    call(0x0049, cx=0x600); show('Info-Ansicht gezeichnet')
+    print('  main size kept', dg(0xA8), dg(0xAA), 'V_WIN', hex(dg(0xA4)))
+    state['win'] = (0, 0, 479, 419)
+    call(0x00c3, cx=80, dx=10); show('Klick bei offenem Info (nichts)')
+    key(0x1b, 0xff); show('ESC -> Dialog zu')
+    call(0x0057, cx=0x600, bp=0x600); print('  V_WIN nach Info-Schliessen', hex(dg(0xA4)))
+    key(ord('i')); show('Taste I'); state['win'] = (0, 0, 339, 305); call(0x0049, cx=0x600); log.clear(); state['win'] = (0, 0, 479, 419); call(0x0c04); call(0x0057, cx=0, bp=0)
+    print('  V_WIN nach OK (ohne Fenster-Register)', hex(dg(0xA4)))
+    call(0x0049, cx=0x500); show('Hauptfenster wieder')
     state['win'] = (0, 0, 299, 199)
     call(0x0049, cx=0x500); show('kleines Fenster 300x200')
     key(0x91, 0xff); key(0x91, 0xff); show('2x runter')

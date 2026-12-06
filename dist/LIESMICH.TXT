@@ -1,6 +1,6 @@
 GEOLOSUNG - die Herrnhuter Losungen fuer GeoWorks 1 (Ensemble 1.2 / 1.28)
 =========================================================================
-Version 1.4 (echtes Hilfefenster wie in GeoZeit)
+Version 1.5 (Info-Fenster in der Bildschirmmitte, schmaleres Startfenster)
 
 DATEIEN
   GEOLOS.GEO         das Programm (Name "GeoLosung", Symbol: blaues Buechlein)
@@ -25,9 +25,13 @@ BEDIENUNG
                     Eingabe springt, Esc bricht ab
   Pfeil hoch/runter, Bild auf/ab                        Text verschieben
   K                                                     Losung kopieren
-  I                                                     Info
-  Menue Datei: Heute, Gehe zu Datum..., Losung kopieren, Info, Verlassen
+  I                                                     Info-Fenster
+  Menue Datei: Heute, Gehe zu Datum..., Losung kopieren, Info ueber GeoLosung,
+               Verlassen
   Menue Hilfe: Hilfe zu GeoLosung
+
+  Das Info-Fenster erscheint in der Bildschirmmitte und schliesst mit OK,
+  Enter oder Esc.
 
   Fehlt die Datei fuer ein Jahr, zeigt GeoLosung einen Hinweis an.
 
