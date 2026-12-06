@@ -14,7 +14,14 @@
 ;   GrCreateState 211, GrDestroyState 212, GrApplyTranslation 310,
 ;   GrDrawText 330, GrFillRect 336, GrSetAreaColor 355, GrSetTextColor 359,
 ;   GrSetTextStyle 362, GrSetFont 366, GrGetWinBounds 440,
-;   GrBeginUpdate 446, GrEndUpdate 447, ObjCallSuperNoLock 489.
+;   GrBeginUpdate 446, GrEndUpdate 447, ObjCallSuperNoLock 489,
+;   GrDrawBitmap 326, GeodeGetResourceHandle 150, ObjMessage 169.
+;
+; "Info ueber GeoLosung" (1.5): a GenSummons in the screen centre, built by
+; tools/postbuild.pl like the BeispielApp. Inside is a small GenView of
+; fixed size (INFO_W x INFO_H); the process draws name, version, the JME
+; logo and the notes there, every line centred (Berkeley widths). Closed
+; by OK, Enter or ESC (OK moniker byte 0xFE = cancel button).
 %include "ensemble12.inc"
 %define PROCESS_CLASS 0x40
 
@@ -35,7 +42,7 @@
 %define V_TYR     0xBA      ; today
 %define V_TMO     0xBC
 %define V_TDY     0xBE
-%define V_MODE    0xC0      ; 0 day, 1 date entry, 2 info
+%define V_MODE    0xC0      ; 0 day, 1 date entry
 %define V_SCR     0xC2      ; text scrolled up by n pixels
 %define V_STATE   0xC4      ; 0 record loaded, 1 no file for the year, 2 no record
 %define V_CONTH   0xC6      ; height of the text at the last paint
@@ -81,6 +88,9 @@
 %define K_POX     8912      ; view origin at the last full paint
 %define K_POY     8914
 %define K_COPIED  8916      ; 1 = "kopiert" shown in the tool bar
+%define K_INFO    8918      ; 1 = info dialog open
+%define K_IWIN    8920      ; window of the info view
+%define K_WTAB    8922      ; Berkeley width table of the info font
 %define K_CLIP    8960      ; text for the clipboard
 %define CLIP_SZ   3200
 %define K_SIZE    (K_CLIP+CLIP_SZ)
@@ -88,6 +98,13 @@
 %define BAR_H     24        ; tool bar
 %define PAD       16        ; text margin
 %define FONT_ID   0x1200    ; URW Sans
+
+; ---- info dialog, must match tools/postbuild.pl / build.sh ----
+%define UI_RES    3         ; interface block
+%define D_DLG     0x6e      ; GenSummons "Info ueber GeoLosung"
+%define INFO_W    340
+%define INFO_H    306
+%define I_FONT    0x0202    ; Berkeley
 
 ; colours (true colour with 64K drivers, rounded with 16 colours)
 %define C_BG      10,42,92
@@ -119,6 +136,7 @@ G1_METHOD 0x00c3, mouse_select
 G1_METHOD 0x0c00, menu_today
 G1_METHOD 0x0c01, menu_date
 G1_METHOD 0x0c03, menu_info
+G1_METHOD 0x0c04, info_ok
 G1_METHOD 0x0c05, menu_copy
 
 ; ======================================================================
@@ -144,12 +162,48 @@ meta_attach:
  retf
 
 view_closed:
+ ; both views report here: the info view (its window was kept at the
+ ; expose) or the main view
+ cmp word [V_BSEG],0
+ je .main
+ mov es,[V_BSEG]
+ mov ax,[es:K_IWIN]
+ or ax,ax
+ jz .notinfo
+ cmp ax,cx
+ je .info
+ cmp ax,bp
+ je .info
+.notinfo:
+ mov ax,[V_WIN]
+ or ax,ax
+ jz .pass
+ cmp ax,cx
+ je .main
+ cmp ax,bp
+ je .main
+ cmp byte [es:K_INFO],0           ; no window match: guess by the dialog
+ jne .info
+ cmp word [es:K_IWIN],0
+ jne .info
+.main:
  mov word [V_WIN],0
+ jmp .pass
+.info:
+ mov byte [es:K_INFO],0
+ mov word [es:K_IWIN],0
+.pass:
+ push ds                          ; ES:DI = our class (DGROUP) for the
+ pop es                           ; superclass call - ES was the work block
  mov di,PROCESS_CLASS
  KCALL 489
  retf
 
 view_exposed:
+ call is_info_win
+ jnc .mainview
+ jmp info_exposed
+.mainview:
  mov [V_WIN],cx
  push cx
  cmp word [V_INIT],0
@@ -993,18 +1047,12 @@ paint:
  mov ax,BAR_H+PAD-4
  sub ax,[V_SCR]
  mov [V_CY],ax
- mov ax,[V_MODE]
- cmp ax,1
+ cmp word [V_MODE],1
  je .entry
- cmp ax,2
- jae .page
  call paint_day
  jmp .h
 .entry:
  call paint_entry
- jmp .h
-.page:
- call paint_page
 .h:
  mov ax,[V_CY]
  add ax,[V_SCR]
@@ -1223,52 +1271,6 @@ s_eask:  db 'Datum eingeben (TT.MM.JJJJ), z. B. 24.12.2027:',0
 s_ehint: db 'Eingabe: springen     Esc: abbrechen     R',0x9f,'cktaste: l',0x9a,'schen',0
 s_eerr:  db 'Dieses Datum gibt es nicht. Bitte noch einmal eingeben.',0
 
-; info (mode 2) / help (mode 3): size byte, colour byte, text, NUL ... 0
-paint_page:
- mov si,t_info
-.go:
- mov al,[cs:si]
- or al,al
- jz .done
- xor ah,ah
- mov bl,[cs:si+1]
- add si,2
- push si
- push ax
- cmp bl,1
- je .hd
- pop ax
- call white_font
- jmp .t
-.hd:
- pop ax
- call head_font
-.t:
- pop si
- push si
- call draw_cs
- add word [V_CY],6
- pop si
-.skip:
- cmp byte [cs:si],0
- je .nx
- inc si
- jmp .skip
-.nx:
- inc si
- jmp .go
-.done:
- ret
-
-t_info:
- db 20,1,'GeoLosung',0
- db 12,2,'Version 1.4 f',0x9f,'r GeoWorks Ensemble 1.2',0
- db 12,2,'Die Losungen der Herrnhuter Br',0x9f,'dergemeine: f',0x9f,'r jeden Tag ein Wort aus dem Alten Testament (Losung) und ein Wort aus dem Neuen Testament (Lehrtext).',0
- db 12,2,'Die Losungstexte: ',0xa9,' Evangelische Br',0x9f,'der-Unit',0x8a,'t ',0xd0,' Herrnhuter Br',0x9f,'dergemeine, www.losungen.de. Weitere Informationen dort.',0
- db 12,2,'Die Jahresdateien GLOSjjjj.DAT entstehen mit GeoLosung-Umwandeln aus den Losungsdateien von W32LOS.',0
- db 11,2,'Geschrieben mit dem pcgeos-1-sdk-v2 (NASM). Eine Taste oder ein Klick f',0x9f,'hrt zur',0x9f,'ck zur Losung.',0
- db 0
-
 ; ======================================================================
 ; tool bar with own buttons
 ; ======================================================================
@@ -1431,13 +1433,16 @@ kbd_char:
  je .pass
  cmp word [V_BSEG],0
  je .pass
- mov ax,[V_MODE]
- cmp ax,1
- je .entry
- cmp ax,2
- jb .day
- mov word [V_MODE],0              ; info: any key returns
- jmp .redraw
+ mov es,[V_BSEG]
+ cmp byte [es:K_INFO],0
+ je .noinfo
+ cmp cl,0x1b                      ; info dialog open: ESC closes it,
+ jne .pass                        ; the day stays as it is
+ call info_close
+ jmp .done
+.noinfo:
+ cmp word [V_MODE],1
+ jne .day
 .entry:
  call entry_key
  jc .pass
@@ -1506,9 +1511,8 @@ kbd_char:
  call start_entry
  jmp .redraw
 .info:
- mov word [V_MODE],2
- mov word [V_SCR],0
- jmp .redraw
+ call info_open
+ jmp .done
 .copy:
  call copy_day
  jmp .redraw
@@ -1537,6 +1541,8 @@ kbd_char:
 .done:
  retf
 .pass:
+ push ds                          ; ES:DI = our class (DGROUP) for the
+ pop es                           ; superclass call - ES was the work block
  mov di,PROCESS_CLASS
  KCALL 489
  retf
@@ -1782,13 +1788,11 @@ mouse_select:
  je .done
  cmp word [V_BSEG],0
  je .done
+ mov es,[V_BSEG]
+ cmp byte [es:K_INFO],0           ; clicks in the info dialog: nothing
+ jne .done
  sub cx,[V_OX]                    ; document -> window coordinates
  sub dx,[V_OY]
- cmp word [V_MODE],2
- jb .notpage
- mov word [V_MODE],0              ; info: a click returns
- jmp .redraw
-.notpage:
  cmp dx,BAR_H
  jge .done
  xor si,si
@@ -1818,9 +1822,8 @@ mouse_select:
  je .date
  cmp si,5
  je .copy
- mov word [V_MODE],2              ; Info
- mov word [V_SCR],0
- jmp .redraw
+ call info_open                   ; Info
+ jmp .done
 .prev:
  call prev_day
  jmp .redraw
@@ -1862,15 +1865,275 @@ menu_date:
 .r:
  retf
 menu_info:
- mov ax,2
-show_page:
+ call info_open
+ retf
+
+; OK in the info dialog (closes by itself through state 0x80)
+info_ok:
  cmp word [V_BSEG],0
  je .r
- mov [V_MODE],ax
- mov word [V_SCR],0
- call repaint
+ mov es,[V_BSEG]
+ mov byte [es:K_INFO],0
 .r:
  retf
+
+; ======================================================================
+; "Info ueber GeoLosung" - centred dialog like the BeispielApp
+; ======================================================================
+info_open:
+ cmp word [V_BSEG],0
+ je .r
+ mov es,[V_BSEG]
+ mov byte [es:K_INFO],1
+ mov ax,0x4197                    ; MSG_GEN_INTERACTION_INITIATE
+ call dlg_call
+.r:
+ ret
+
+info_close:
+ mov es,[V_BSEG]
+ mov byte [es:K_INFO],0
+ mov ax,0x419a                    ; MSG_GEN_INTERACTION_DISMISS
+ jmp dlg_call
+
+; AX message to the info dialog
+dlg_call:
+ push bx
+ push si
+ push di
+ push ax
+ mov bx,UI_RES
+ KCALL 150                        ; GeodeGetResourceHandle
+ pop ax
+ mov si,D_DLG
+ mov di,0x80c0
+ KCALL 169                        ; ObjMessage (call)
+ pop di
+ pop si
+ pop bx
+ ret
+
+; CX = exposed window -> carry set when it is the info view
+is_info_win:
+ cmp word [V_INIT],0
+ je .no
+ cmp word [V_BSEG],0
+ je .no
+ push es
+ mov es,[V_BSEG]
+ cmp byte [es:K_INFO],0
+ je .no2
+ mov ax,[es:K_IWIN]
+ cmp ax,cx
+ je .yes2
+ cmp cx,[V_WIN]
+ je .no2
+ or ax,ax                         ; first expose of the dialog
+ jz .yes2
+.no2:
+ pop es
+.no:
+ clc
+ ret
+.yes2:
+ pop es
+ stc
+ ret
+
+info_exposed:
+ mov es,[V_BSEG]
+ mov [es:K_IWIN],cx
+ push word [V_FW]                 ; keep the sizes of the main view
+ push word [V_FH]
+ push word [V_OX]
+ push word [V_OY]
+ mov di,cx
+ KCALL 211                        ; GrCreateState
+ KCALL 446                        ; GrBeginUpdate
+ call get_bounds
+ call paint_info
+ KCALL 447                        ; GrEndUpdate
+ KCALL 212                        ; GrDestroyState
+ pop word [V_OY]
+ pop word [V_OX]
+ pop word [V_FH]
+ pop word [V_FW]
+ retf
+
+; dialog grey, black text, every line centred; table t_about
+paint_info:
+ mov al,7
+ call set_area
+ xor ax,ax
+ xor bx,bx
+ mov cx,[V_FW]
+ mov dx,[V_FH]
+ call fill
+ xor ax,ax
+ call set_tcol
+ mov si,t_about
+.l:
+ mov al,[cs:si]
+ or al,al
+ jz .done
+ mov bx,[cs:si+1]                 ; top of the line
+ add si,3
+ cmp al,0xff
+ je .logo
+ xor ah,ah
+ push si
+ push bx
+ call i_font
+ pop bx
+ pop si
+ call i_center
+.skip:
+ cmp byte [cs:si],0
+ je .nx
+ inc si
+ jmp .skip
+.nx:
+ inc si
+ jmp .l
+.logo:
+ push si
+ mov ax,[V_FW]
+ sub ax,72
+ sar ax,1
+ push di
+ push ds
+ push cs
+ pop ds
+ mov si,logo_bmp
+ xor dx,dx                        ; no callback
+ xor cx,cx
+ KCALL 326                        ; GrDrawBitmap
+ pop ds
+ pop di
+ pop si
+ jmp .l
+.done:
+ ret
+
+; AX = point size (9, 10, 12, 14, 18): Berkeley, regular
+i_font:
+ push di
+ mov bx,bw9
+ cmp ax,10
+ jb .t
+ mov bx,bw10
+ cmp ax,12
+ jb .t
+ mov bx,bw12
+ cmp ax,14
+ jb .t
+ mov bx,bw14
+ cmp ax,18
+ jb .t
+ mov bx,bw18
+.t:
+ push es
+ mov es,[V_BSEG]
+ mov [es:K_WTAB],bx
+ pop es
+ mov dx,ax
+ mov cx,I_FONT
+ xor ah,ah
+ KCALL 366                        ; GrSetFont
+ pop di
+ push di
+ xor al,al
+ mov ah,0xff
+ KCALL 362                        ; GrSetTextStyle: all styles off
+ pop di
+ ret
+
+; CS:SI NUL text, centred in the line with top BX
+i_center:
+ push bx
+ push es
+ mov es,[V_BSEG]
+ mov cx,[es:K_WTAB]
+ pop es
+ xor dx,dx                        ; width in pixels
+ push si
+.w:
+ mov al,[cs:si]
+ or al,al
+ jz .e
+ inc si
+ sub al,0x20
+ jb .w
+ xor ah,ah
+ mov bx,ax
+ add bx,cx
+ mov al,[cs:bx]
+ add dx,ax
+ jmp .w
+.e:
+ pop si
+ pop bx
+ mov ax,[V_FW]
+ sub ax,dx
+ sar ax,1
+ jns .x
+ xor ax,ax
+.x:
+ push di
+ push si
+ push ds
+ push cs
+ pop ds
+ xor cx,cx
+ KCALL 330                        ; GrDrawText
+ pop ds
+ pop si
+ pop di
+ ret
+
+; size, top (word), text NUL ... ; size 0xFF = logo; 0 ends
+; GEOS characters: 0x9F u-umlaut, 0x9A o-umlaut, 0x8A a-umlaut,
+; 0xA9 copyright, 0xD0 en dash
+t_about:
+ db 12
+ dw 6
+ db 'GeoLosung',0
+ db 12
+ dw 26
+ db 'Version 1.5 f',0x9f,'r GeoWorks Ensemble 1.2',0
+ db 0xff
+ dw 50
+ db 10
+ dw 130
+ db 'Die Losungen der Herrnhuter Br',0x9f,'dergemeine:',0
+ db 10
+ dw 144
+ db 'f',0x9f,'r jeden Tag ein Wort aus dem Alten Testament',0
+ db 10
+ dw 158
+ db '(Losung) und eines aus dem Neuen (Lehrtext).',0
+ db 10
+ dw 178
+ db 'Losungstexte: ',0xa9,' Evangelische Br',0x9f,'der-Unit',0x8a,'t ',0xd0,0
+ db 10
+ dw 192
+ db 'Herrnhuter Br',0x9f,'dergemeine, www.losungen.de',0
+ db 10
+ dw 212
+ db 'Die Jahresdateien GLOSjjjj.DAT entstehen mit',0
+ db 10
+ dw 226
+ db 'GeoLosung-Umwandeln aus den Dateien von W32LOS.',0
+ db 10
+ dw 246
+ db 'Geschrieben mit dem pcgeos-1-sdk-v2 (NASM).',0
+ db 12
+ dw 266
+ db '2026 ',0xa9,' by M',0x9a,'llerjaner',0
+ db 12
+ dw 286
+ db 'Johannes M',0x9a,'ller, Syhra',0
+ db 0
 
 menu_copy:
  cmp word [V_BSEG],0
@@ -2055,5 +2318,8 @@ wtab_r:
  dw 556,1000,333,333,222,222,584,500,500,667,167,556,333,333,500,500
  dw 556,278,222,333,1000,667,667,667,667,667,278,278,278,278,778,778
  dw 500,778,722,722,722,278,333,333,333,333,333,333,333,333,333,333
+
+%include "berkwidth.inc"
+%include "logo.inc"
 
 G1_FINISH

@@ -3,13 +3,18 @@
 #  * menus "Datei" and "Hilfe" (GenInteraction + GenTriggers) in the
 #    interface block (res 3), built like the menus of the Notizblock
 #  * application icon (moniker list + six bitmap resources), like Schnecke
-# usage: postbuild.pl in.geo out.geo icon_dir width height
+#  * "Info ueber GeoLosung" (1.5): GenSummons (84) in an invisible group,
+#    built like the BeispielApp: a GenView of fixed size (info_w x info_h,
+#    output = process, which draws the centred text and the logo) and a
+#    reply bar with "OK" (default, hint 0x4003; state 0x80 closes, message
+#    0x0C04 to the process; moniker byte 0xFE = cancel button, so ESC works)
+# usage: postbuild.pl in.geo out.geo icon_dir width height info_w info_h
 use strict; use warnings;
 use lib (($ENV{SDK} || "../pcgeos-1-sdk-v2") . "/tools/lib");
 use PCGEOS::Geos1::Format qw(from_bytes);
 use PCGEOS::Geos1::Writer qw(build_geode);
 use PCGEOS::Ensemble12::Objects qw(object_block text_moniker SAME_BLOCK);
-my ($in,$out,$dir,$w,$h)=@ARGV; die "usage\n" unless $h;
+my ($in,$out,$dir,$w,$h,$iw,$ih)=@ARGV; die "usage\n" unless $ih;
 sub slurp {open my $f,'<:raw',$_[0] or die "$_[0]: $!"; local $/; <$f>}
 sub set16 {my ($r,$at,$v)=@_; substr($$r,$at,2)=pack('v',$v)}
 sub base {my ($ord,%o)=@_; pack('v14',0x3000,$ord,0,8,0,0,@{$o{sibling}//[0,0]},@{$o{child}//[0,0]},$o{moniker}//0,$o{accel}//0,$o{hints}//0,$o{states}//0xc000)}
@@ -27,8 +32,8 @@ my $title=$g->{long_name}; my $token=pack('H*',substr($g->{token_hex},0,8));
 my ($primary_h,$title_h,$view_h,$app_h)=(0x24,0x26,0x28,0x24);
 my $primary=base(88,sibling=>[$app_h|1,0x1004],child=>[$view_h,SAME_BLOCK],moniker=>$title_h)."\0" x 5;
 set16(\$primary,0x1c,0x22); set16(\$primary,0x1e,0x80);
-my $mkview=sub {my $sib=shift; my $v=base(75,sibling=>$sib); $v.="\0" x (71-length($v));
-  my %f=(0x20=>1,0x24=>1,0x2a=>15,0x2e=>0x8000,0x32=>$w,0x34=>$h,0x36=>$w,0x38=>$h,0x3a=>10,0x3c=>10,0x3e=>20,0x40=>15,0x44=>0x1000);
+my $mkview=sub {my ($sib,$vw,$vhh)=@_; $vw//=$w; $vhh//=$h; my $v=base(75,sibling=>$sib); $v.="\0" x (71-length($v));
+  my %f=(0x20=>1,0x24=>1,0x2a=>15,0x2e=>0x8000,0x32=>$vw,0x34=>$vhh,0x36=>$vw,0x38=>$vhh,0x3a=>10,0x3c=>10,0x3e=>20,0x40=>15,0x44=>0x1000);
   set16(\$v,$_,$f{$_}) for keys %f; substr($v,0x46,1)=pack('C',1); $v};
 my $check=object_block(3,{$primary_h=>[$primary,3],$title_h=>[text_moniker($title),2],$view_h=>[$mkview->([$primary_h|1,SAME_BLOCK]),7]},6);
 die "interface block differs from the SDK build - layout assumption broken\n" unless $check eq $res[3]{data};
@@ -39,7 +44,7 @@ die "interface block differs from the SDK build - layout assumption broken\n" un
 # GEOS 1 character set: 0xC9 = ellipsis
 my %chunks=($primary_h=>[$primary,3],$title_h=>[text_moniker($title),2]);
 my ($fm,$fm_m,$fm_hints)=(0x2a,0x2c,0x2e);
-my @items=(['Heute',0x0c00],["Gehe zu Datum\xc9",0x0c01],['Losung kopieren',0x0c05],['Info',0x0c03]);
+my @items=(['Heute',0x0c00],["Gehe zu Datum\xc9",0x0c01],['Losung kopieren',0x0c05],["Info \x9fber $title",0x0c03]);
 my $hm=0x30+4*@items; my ($hm_m,$hm_hints,$ht,$ht_m)=($hm+2,$hm+4,$hm+6,$hm+8);
 $chunks{$view_h}=[$mkview->([$fm,SAME_BLOCK]),7];
 $chunks{$fm}=[base(80,sibling=>[$hm,SAME_BLOCK],child=>[0x30,SAME_BLOCK],hints=>$fm_hints).pack('C',2),3];
@@ -50,7 +55,7 @@ for my $i (0..$#items) {
   $chunks{$th}=[base(68,sibling=>$sib,moniker=>$mh,states=>0xc004).pack('vvv',0,0x1000,$msg),7];   # output = own process
   $chunks{$mh}=[moniker($label,0),2];
 }
-$chunks{$hm}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
+$chunks{$hm}=[base(80,sibling=>[0x6c,SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
 $chunks{$hm_m}=[moniker('Hilfe',0),2]; $chunks{$hm_hints}=[pack('vv',0x4005,4),2];
 # "Hilfe zu GeoLosung": a dialog in the menu (opens by itself), built like
 # the help of GeoZeit and "Nacht der Amateure": GenTextDisplay with formatted
@@ -77,7 +82,29 @@ $chunks{$H{clm}}=[moniker("Schlie\xa7en",0xff),2];
 # view: grows with the window (hints 0x4015/0x4014 expand to the parent)
 { my $v=$chunks{$view_h}[0]; set16(\$v,0x36,10000); set16(\$v,0x38,10000); set16(\$v,0x18,$vh); $chunks{$view_h}[0]=$v; }
 $chunks{$vh}=[pack('v4',0x4015,4,0x4014,4),2];
-my $count=($H{clm}+2-0x20)/2; $count++ if $count%2;
+# "Info ueber GeoLosung": invisible group after the Hilfe menu, as in the BeispielApp
+my %C; $c=$H{clm}+2;
+for my $k (qw(grp dlg dlg_m dlg_h iview bar bar_h ok ok_m ok_h)) { $C{$k}=$c; $c+=2; }
+die "info chunks moved: grp must be 0x6c, dlg 0x6e (D_DLG in geolos.nasm)\n" unless $C{grp}==0x6c && $C{dlg}==0x6e;
+$chunks{$C{grp}}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$C{dlg},SAME_BLOCK]).pack('C',0x0c),3];
+$chunks{$C{dlg}}=[base(84,sibling=>[$C{grp}|1,SAME_BLOCK],child=>[$C{iview},SAME_BLOCK],moniker=>$C{dlg_m},hints=>$C{dlg_h}).pack('C12',0x62,(0)x10,0x80),3];
+$chunks{$C{dlg_m}}=[moniker("Info \x9fber $title",0xff),2];
+$chunks{$C{dlg_h}}=[pack('v4',0x401d,4,0x402a,4),2];
+$chunks{$C{iview}}=[$mkview->([$C{bar},SAME_BLOCK],$iw,$ih),7];
+$chunks{$C{bar}}=[base(80,sibling=>[$C{dlg}|1,SAME_BLOCK],child=>[$C{ok},SAME_BLOCK],hints=>$C{bar_h}).pack('C',0x02),3];
+$chunks{$C{bar_h}}=[pack('vv',0x4042,4),2];
+$chunks{$C{ok}}=[base(68,sibling=>[$C{bar}|1,SAME_BLOCK],moniker=>$C{ok_m},accel=>0x0f1b,hints=>$C{ok_h},states=>0xc080).pack('vvv',0,0x1000,0x0c04),7];
+$chunks{$C{ok_m}}=[moniker('OK',0xfe),2];   # 0xFE: cancel button, ESC triggers it
+$chunks{$C{ok_h}}=[pack('vv',0x4003,4),2];
+# start size of the main window: hint 0x4041 as in the Notizblock (NOTEPAD.GEO:
+# 0007 0000 8000 8000 8266 8200 = 60% x 50% of the screen); sizes 0x8000+n are
+# n/1024 of the screen. GeoLosung: 68% wide (about 490 points on a 720 point
+# screen: all buttons and "Losung kopiert" stay visible), 60% high
+my $ph=$C{ok_h}+2;
+die "start-size hint chunk moved\n" unless $ph==0x80;
+{ my $p=$chunks{$primary_h}[0]; set16(\$p,0x18,$ph); $chunks{$primary_h}[0]=$p; }
+$chunks{$ph}=[pack('v8',0x4041,0x10,0x0007,0x0000,0x8000,0x8000,0x8000+696,0x8000+614),2];
+my $count=($ph+2-0x20)/2; $count++ if $count%2;
 $res[3]{data}=object_block(3,\%chunks,$count);
 my @menu_items=(@items,1);
 
