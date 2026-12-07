@@ -1,6 +1,6 @@
 GEOLOSUNG - die Herrnhuter Losungen fuer GeoWorks 1 (Ensemble 1.2 / 1.28)
 =========================================================================
-Version 1.5 (Info-Fenster in der Bildschirmmitte, schmaleres Startfenster)
+Version 1.6 (Losungstext in Berkeley, der Bildschirmschrift von GeoWorks)
 
 DATEIEN
   GEOLOS.GEO         das Programm (Name "GeoLosung", Symbol: blaues Buechlein)

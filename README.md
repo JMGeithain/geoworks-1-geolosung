@@ -110,6 +110,7 @@ Alles ist in GeoWorks getestet. Die wiederverwendbare Routine dazu ist
 - 1.3: Hilfe im Layout von GeoMaler
 - 1.4: echtes Hilfefenster von GeoWorks wie in GeoZeit (Textanzeige mit Bildlaufleiste, Seite hoch / Seite runter / Schließen)
 - 1.5: „Info über GeoLosung“ als zentriertes Fenster wie in der BeispielApp (Name, Version, JME-Logo, Hinweise zu den Losungen, Copyright; jede Zeile mittig in Berkeley); Startfenster nicht mehr bildschirmfüllend (68 % × 60 % des Bildschirms, wie der Notizblock per Hint 0x4041); im Hilfefenster schließt ESC
+- 1.6: Losungs- und Lehrtext in Berkeley 12 (Bibelstellen Berkeley 10), der von Hand für den Bildschirm gezeichneten Systemschrift von GeoWorks – besser lesbar als die skalierte URW Sans; Zeilenumbruch mit den echten Pixelbreiten aus BERKELEY.FNT. Überschriften bleiben URW Sans fett
 
 ## Lizenz
 

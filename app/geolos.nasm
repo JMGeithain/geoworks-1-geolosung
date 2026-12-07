@@ -797,14 +797,16 @@ fill:                             ; AX,BX,CX,DX = left,top,right,bottom
  KCALL 336                        ; GrFillRect
  pop di
  ret
-; AX = size, BL = style bits (0x20 bold)
+; AX = size, BL = style bits (0x20 bold): URW Sans (headings, tool bar)
 set_font:
+ mov cx,FONT_ID
+; CX = font ID; widths from wtab/wtab_r until berk_font sets K_WTAB
+set_font_id:
  push di
  push bx
  mov [V_SIZE],ax
  mov [V_STYLE],bl
  mov dx,ax
- mov cx,FONT_ID
  xor ah,ah
  KCALL 366                        ; GrSetFont
  pop bx
@@ -814,6 +816,51 @@ set_font:
  mov ah,0xff
  KCALL 362                        ; GrSetTextStyle
  pop di
+ cmp word [V_BSEG],0
+ je .r
+ push es
+ mov es,[V_BSEG]
+ mov word [es:K_WTAB],0
+ pop es
+.r:
+ ret
+
+; AX = size -> Berkeley, the bitmap system font of GeoWorks (sizes 9, 10,
+; 12, 14 and 18 drawn by hand for the screen, so the best to read); other
+; sizes go down to the next of these. Pixel widths from berkwidth.inc.
+berk_font:
+ mov bx,bw9
+ mov cx,9
+ cmp ax,10
+ jb .t
+ mov bx,bw10
+ mov cx,10
+ cmp ax,12
+ jb .t
+ mov bx,bw12
+ mov cx,12
+ cmp ax,14
+ jb .t
+ mov bx,bw14
+ mov cx,14
+ cmp ax,18
+ jb .t
+ mov bx,bw18
+ mov cx,18
+.t:
+ push bx
+ mov ax,cx
+ mov cx,I_FONT
+ mov bl,0                         ; regular
+ call set_font_id
+ pop bx
+ cmp word [V_BSEG],0
+ je .r
+ push es
+ mov es,[V_BSEG]
+ mov [es:K_WTAB],bx
+ pop es
+.r:
  ret
 ; DS:SI NUL terminated at AX,BX
 text_ds:
@@ -915,8 +962,26 @@ draw_wrapped:
 ; AL = character -> DX:AX = width * size (units of 1/1000 point)
 char_units:
  push bx
+ push es
  xor ah,ah
  mov bx,ax
+ mov es,[V_BSEG]
+ mov ax,[es:K_WTAB]
+ or ax,ax
+ jz .urw
+ sub bl,0x20                      ; Berkeley: pixel width * 1000
+ jb .zero
+ add bx,ax
+ mov al,[cs:bx]
+ xor ah,ah
+ mov bx,1000
+ mul bx
+ jmp .out
+.zero:
+ xor ax,ax
+ xor dx,dx
+ jmp .out
+.urw:
  shl bx,1
  test byte [V_STYLE],0x20
  jz .reg
@@ -926,6 +991,8 @@ char_units:
  mov ax,[cs:wtab_r+bx]
 .mul:
  mul word [V_SIZE]
+.out:
+ pop es
  pop bx
  ret
 
@@ -1073,8 +1140,7 @@ white_font:
  push ax
  TEXT_RGB C_TEXT
  pop ax
- mov bl,0                         ; white text: regular weight
- jmp set_font
+ jmp berk_font                    ; white text: Berkeley, regular
 
 paint_day:
  cmp word [V_STATE],0
@@ -2100,7 +2166,7 @@ t_about:
  db 'GeoLosung',0
  db 12
  dw 26
- db 'Version 1.5 f',0x9f,'r GeoWorks Ensemble 1.2',0
+ db 'Version 1.6 f',0x9f,'r GeoWorks Ensemble 1.2',0
  db 0xff
  dw 50
  db 10
